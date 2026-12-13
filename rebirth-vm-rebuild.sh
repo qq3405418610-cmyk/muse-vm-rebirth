@@ -116,7 +116,7 @@ Description=Hermes Telegram Gateway (persistent)
 After=network.target
 [Service]
 Type=simple
-User=hatch
+User=root
 Environment=HERMES_HOME=/home/hatch/hermes-home
 Environment=PATH=/home/hatch/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=/home/hatch/.local/bin/hermes gateway run
