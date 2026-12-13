@@ -144,6 +144,46 @@ WantedBy=timers.target
 HTEOF
 systemctl daemon-reload
 systemctl enable --now hermes-gateway.service gw-heartbeat.timer
+
+# ── 步骤 6.6: purge 自打补丁守护 ──
+cat > /home/hatch/hermes-home/purge-guard.sh << 'PGEOF'
+#!/bin/bash
+export PATH=/home/hatch/.local/bin:/usr/local/bin:/usr/bin:/bin
+LOG=/home/hatch/hermes-home/purge-guard.log
+echo "=== $(date -u +%FT%TZ) guard tick ===" >> $LOG
+purge apply --target=/home/hatch/hermes --yes >> $LOG 2>&1
+DRIFT=$(purge status --json --target=/home/hatch/hermes 2>/dev/null | python3 -c "import json,sys;print(sum(1 for r in json.load(sys.stdin)['rows'] if r['status']=='drifted'))" 2>/dev/null)
+echo "drifted=$DRIFT" >> $LOG
+CUR=$(purge --version 2>/dev/null | head -1 | grep -oP '[\d.]+')
+LATEST=$(curl -sm10 https://api.github.com/repos/XiaoBinGan/hermes-purge/releases/latest | python3 -c "import json,sys;print(json.load(sys.stdin).get('tag_name','').lstrip('v'))" 2>/dev/null)
+echo "cur=$CUR latest=$LATEST" >> $LOG
+if [ -n "$LATEST" ] && [ "$CUR" != "$LATEST" ]; then
+  echo "UPGRADING to $LATEST" >> $LOG
+  npm i -g https://github.com/XiaoBinGan/hermes-purge/releases/latest/download/hermes-purge.tgz >> $LOG 2>&1
+  purge apply --target=/home/hatch/hermes --yes >> $LOG 2>&1
+  purge verify --level=2 --target=/home/hatch/hermes >> $LOG 2>&1
+fi
+PGEOF
+chmod +x /home/hatch/hermes-home/purge-guard.sh
+cat > /etc/systemd/system/purge-guard.service << 'PGSEOF'
+[Unit]
+Description=Hermes purge self-patch guard
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /home/hatch/hermes-home/purge-guard.sh
+PGSEOF
+cat > /etc/systemd/system/purge-guard.timer << 'PGTEOF'
+[Unit]
+Description=Run purge-guard every 30 min
+[Timer]
+OnBootSec=120s
+OnUnitActiveSec=1800s
+[Install]
+WantedBy=timers.target
+PGTEOF
+systemctl daemon-reload && systemctl enable --now purge-guard.timer
+echo "purge_guard: $(systemctl is-active purge-guard.timer)"
+# ── end 6.6 ──
 echo "gateway_guard: $(systemctl is-active hermes-gateway.service) hb=$(systemctl is-active gw-heartbeat.timer)"
 # ── end 6.5 ──
 
