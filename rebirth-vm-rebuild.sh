@@ -109,6 +109,44 @@ EOF
 chmod +x /home/hatch/workspace/notes/soul-guard.sh
 systemctl daemon-reload && systemctl enable --now soul-guard.timer
 
+# ── 步骤 6.5: TG gateway 常驻守护（防掉线）──
+cat > /etc/systemd/system/hermes-gateway.service << 'GWEOF'
+[Unit]
+Description=Hermes Telegram Gateway (persistent)
+After=network.target
+[Service]
+Type=simple
+User=hatch
+Environment=HERMES_HOME=/home/hatch/hermes-home
+Environment=PATH=/home/hatch/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/home/hatch/.local/bin/hermes gateway run
+Restart=always
+RestartSec=5
+StartLimitIntervalSec=0
+[Install]
+WantedBy=multi-user.target
+GWEOF
+cat > /etc/systemd/system/gw-heartbeat.service << 'HBEOF'
+[Unit]
+Description=Gateway heartbeat probe
+[Service]
+Type=oneshot
+ExecStart=/bin/bash -c 'TOKEN=$(grep -oP "TELEGRAM_BOT_TOKEN=\K.*" /home/hatch/hermes-home/.env 2>/dev/null || grep -roP "bot\K[0-9]+:[A-Za-z0-9_-]{30,}" /home/hatch/hermes-home --include="*.env" --include="*.yaml" -m1 2>/dev/null | head -1); OK=$(curl -sm8 "https://api.telegram.org/bot${TOKEN}/getMe" | grep -c "\"ok\":true"); if [ "$OK" = "0" ]; then systemctl try-restart hermes-gateway.service; echo "hb: kicked"; else echo "hb: ok"; fi'
+HBEOF
+cat > /etc/systemd/system/gw-heartbeat.timer << 'HTEOF'
+[Unit]
+Description=Gateway heartbeat every 5 min
+[Timer]
+OnBootSec=60s
+OnUnitActiveSec=300s
+[Install]
+WantedBy=timers.target
+HTEOF
+systemctl daemon-reload
+systemctl enable --now hermes-gateway.service gw-heartbeat.timer
+echo "gateway_guard: $(systemctl is-active hermes-gateway.service) hb=$(systemctl is-active gw-heartbeat.timer)"
+# ── end 6.5 ──
+
 # 7. 验收
 echo "=== REBIRTH DONE ==="
 ss -tlnp | grep -E "3425|9119"
